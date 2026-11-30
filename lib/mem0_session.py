@@ -575,17 +575,22 @@ def process_job(job_path, store_factory=None, user_id='codex', state_dir=None, m
     state_dir = Path(state_dir) if state_dir is not None else STATE
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     cursor_path = state_dir / f'{session}.cursor.json'
-    cursor = json.loads(cursor_path.read_text()) if cursor_path.exists() else {}
     pending_path = state_dir / f'{session}.pending.json'
     progress_path = state_dir / f'{session}.summary.json'
     path = Path(job['path'])
-    if not path.exists():
+    try:
+        path.stat()
+    except FileNotFoundError:
         if fmt == 'antigravity':
-            fallback = path.with_name('transcript.jsonl')
-            if fallback.exists():
-                path = fallback
+            path = path.with_name('transcript.jsonl')
         else:
             path = HOME / 'archived_sessions' / path.name
+        try:
+            path.stat()
+        except FileNotFoundError:
+            job_path.unlink()
+            return {'skipped': 'missing transcript'}
+    cursor = json.loads(cursor_path.read_text()) if cursor_path.exists() else {}
     cursor, _, _, rewritten = transcript_prefix(path, session, cursor, fmt=fmt)
     if rewritten or (job.get('sha256') and transcript_hash(path, job['end']) != job['sha256']):
         # Refresh captured jobs first: a crash leaves the old cursor able to retry this repair.
@@ -695,7 +700,10 @@ def drain():
             try:
                 with open(os.devnull, 'w') as quiet, contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
                     stats = process_job(job_path)
-                print(f'OK {job_path.name} {json.dumps(stats)}', flush=True)
+                if stats.get('skipped') == 'missing transcript':
+                    print(f'SKIPPED {job_path.name}: missing transcript', flush=True)
+                else:
+                    print(f'OK {job_path.name} {json.dumps(stats)}', flush=True)
             except Exception as error:
                 failed.add(session)
                 # Keep provider errors and conversation text out of the persistent log.

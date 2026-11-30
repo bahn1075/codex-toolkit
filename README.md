@@ -56,6 +56,7 @@ Headroom은 MCP 도구로만 동작하며 Codex 모델 요청을 프록시하지
 | `bash setup.sh` | 기존 로그인·대화 기록을 유지하며 설치 또는 갱신 |
 | `bash setup.sh --update` | 저장된 Mem0 연결을 유지하면서 툴킷과 패키지를 업데이트하거나 복구 |
 | `bash setup.sh --llm` | LiteLLM 주소와 가상 키만 확인하거나 변경 |
+| `bash setup.sh --status` 또는 `bash setup.sh --stat` | 설치·MCP·스킬, LiteLLM 모델 및 사용량, Mem0 작업 현황 확인 |
 | `bash update.sh` | 설치된 툴킷과 패키지를 업데이트하고 설정을 재적용 |
 | `bash remove.sh --dry-run` | 삭제 대상과 실행할 제거 명령만 확인 |
 | `bash remove.sh` | toolkit 구성요소·Codex/Antigravity CLI와 설정 연동 제거 |
@@ -242,7 +243,8 @@ VS Code 확장도 제거합니다. 이전 버전은 확장 소유권을 기록�
 도구 이벤트를 정규화한 뒤 메시지 content를 이어 붙인 텍스트 기준입니다.
 원문 전체가 추출 입력으로 전달되더라도 LLM이 모든 세부 내용을 기억으로 남기는 것은
 보장하지 않습니다. 이미 저장한 과거 기억은 자동으로 재추출하지 않습니다.
-실패한 작업은 대기열에 남으며 다음 요청 완료·세션 시작·종료나 `mem0-session --drain`에서
+원본과 보관본 대화 파일이 모두 없으면 해당 작업은 건너뛰고 큐에서 제거하며, 기존 미완료 데이터는 보존합니다.
+그 밖에 실패한 작업은 대기열에 남으며 다음 요청 완료·세션 시작·종료나 `mem0-session --drain`에서
 재처리합니다. Linux에서 systemd를 사용할 수 있으면 사용자 타이머
 `codex-mem0-retry.timer`를 설치하여 로그인 후 1분 뒤, 처리 종료 후 2분마다
 재시도합니다. 재부팅 중 종료 훅이 실패해도 다음 로그인에서 대기열을 재개합니다.
@@ -414,3 +416,7 @@ python3 tests/check_preflight.py
 ~/.codex/toolkit/venv/bin/python tests/check_import_memories.py
 ~/.codex/toolkit/venv/bin/python tests/check_layout.py
 ```
+
+`--status`는 읽기 전용입니다. LiteLLM 모델 목록은 실제 추론의 정상 동작을 보장하지 않으며, 사용량은 가상 키의 `/key/info` 접근 권한과 서버 설정에 따라 확인하지 못할 수 있습니다. Mem0 대기 작업과 미완료 배치는 중복될 수 있으며, 직전 성공 작업의 처리량은 worker 로그를 기준으로 표시합니다.
+
+LiteLLM 모델별 토큰은 `/user/daily/activity`의 현재 키·당일 집계를 사용하며, 서버의 해당 경로 및 조회 권한이 필요합니다. 모델 예산 소진 여부는 서버가 제공하는 키별 예산 사용 정보로만 판단하며, 공급자 계정의 실제 한도 소진 여부는 별도 확인이 필요합니다.
