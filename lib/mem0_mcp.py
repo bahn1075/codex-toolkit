@@ -233,6 +233,8 @@ def extract_task_records(store, messages, previous_task=None, allow_empty=False)
     }, "minItems": 0 if allow_empty else 1}}, "required": ["tasks"], "additionalProperties": False}
     prompt = (
         'Extract one or MORE standalone records from the current request and observed work. '
+        'Return only a JSON object with a tasks array. Each task must contain problem, actions and result. '
+        'Do not use Markdown fences or add any text outside the JSON object. '
         'Split by independently useful subject or processing step: findings, decisions with rationale, '
         'concrete changes, verification and remaining uncertainty. A simple task may need only one record. '
         'Do not force one record per request or per tool call, and do not duplicate the same fact. '

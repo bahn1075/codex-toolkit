@@ -211,6 +211,10 @@ assert mem0_mcp.extract_task_records(store, [{'role': 'user', 'content': '한 �
     {'text': '배포 실패\n로그 확인 후 태그 수정\n배포가 정상 상태임을 확인'},
     {'text': '알림 누락\n라우팅 설정 조사\n외부 수신자 미설정 확인'},
 ]
+completion = store.llm.client.with_options.return_value.chat.completions.create.call_args.kwargs
+system_prompt = completion['messages'][0]['content']
+assert 'Return only a JSON object with a tasks array' in system_prompt
+assert 'Do not use Markdown fences' in system_prompt
 choice.message.content = json.dumps({'tasks': [{
     'problem': '배포 실패', 'actions': '로그 확인 후 태그 수정',
     'result': '배포가 정상 상태임을 확인'}]})
