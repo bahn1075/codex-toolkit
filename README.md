@@ -206,10 +206,11 @@ VS Code 확장도 제거합니다. 이전 버전은 확장 소유권을 기록�
 
 | 용도 | LiteLLM 모델 ID |
 |---|---|
-| 추론 | `groq/qwen/qwen3.8-27b` |
+| 추론 기본값 | `groq/qwen/qwen3.8-27b` |
 | 임베딩 | `@cf/baai/bge-m3` |
 
-추론에 쓰는 Gemini·EXAONE 폴백은 LiteLLM 서버에서 설정합니다. 가상 키의 접근 범위를 제한하는
+다른 라우팅을 시작하려면 `~/.codex/mem0.json`의 `litellm.inference_model`에 LiteLLM의 공개 모델 이름을 지정합니다.
+추론 폴백 순서는 LiteLLM 서버에서 설정합니다. 가상 키의 접근 범위를 제한하는
 경우 추론 모델, 폴백 모델, 임베딩 모델을 모두 허용하세요. 추론에는 JSON schema 출력이 필요하며,
 기존 `CODEX_MEMORIES`와 호환되도록 임베딩은 BGE-M3 및 1024차원을 사용합니다.
 

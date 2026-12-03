@@ -11,7 +11,7 @@ from openai import BadRequestError, DefaultHttpxClient
 from model_api import (inference_connection,
                        resolve_inference, inference_request, inference_response,
                        embedding_connection, resolve_embedding, embedding_request,
-                       litellm_connection, LITELLM_INFERENCE_MODEL, LITELLM_EMBEDDING_MODEL)
+                       litellm_connection, litellm_inference_model, LITELLM_EMBEDDING_MODEL)
 
 # Use the HTTP implementation selected by this installed OpenAI SDK (httpx or httpx2).
 httpx = importlib.import_module(DefaultHttpxClient.__mro__[1].__module__.split('.')[0])
@@ -79,7 +79,7 @@ def memory():
     if use_litellm:
         base_url, gateway_key = litellm_connection(data['litellm'])
         inference_base_url = embedding_base_url = base_url
-        inference_model = LITELLM_INFERENCE_MODEL
+        inference_model = litellm_inference_model(data['litellm'])
         embedding_model = LITELLM_EMBEDDING_MODEL
         inference_key = embedding_key = gateway_key
     else:

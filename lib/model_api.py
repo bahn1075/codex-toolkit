@@ -38,6 +38,13 @@ def litellm_connection(settings):
     return (base if base.endswith('/v1') else base + '/v1'), api_key
 
 
+def litellm_inference_model(settings):
+    model = settings.get('inference_model', LITELLM_INFERENCE_MODEL)
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError('LiteLLM inference_model must be a non-empty model name')
+    return model.strip()
+
+
 def select_model(api_url, kind):
     """Return the client base and first loaded LM Studio or Ollama model of the requested type."""
     suffixes = ('/embeddings', '/embedding') if kind == 'embedding' else (

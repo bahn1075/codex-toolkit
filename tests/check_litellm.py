@@ -18,7 +18,7 @@ from mem0.llms.lmstudio import LMStudioLLM
 
 hits = []
 key = 'test-virtual-key'
-inference = 'groq/qwen/qwen3.8-27b'
+inference = 'ofm-kilo-auto'
 embedding = '@cf/baai/bge-m3'
 
 
@@ -54,7 +54,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Gateway) as server, tempfile.Temporar
         oracle = {'wallet_dir': tmp, 'username': 'test', 'password': 'test',
                   'tns_alias': 'test', 'custom': {'preserve': True}}
         path.write_text(json.dumps({**oracle, 'inference_api_key_secondary': 'old-key',
-                                    'embedding_api_url': 'http://old/v1/embeddings'}))
+                                    'embedding_api_url': 'http://old/v1/embeddings',
+                                    'litellm': {'inference_model': inference}}))
         expected = [('/v1/chat/completions', f'Bearer {key}', inference),
                     ('/v1/embeddings', f'Bearer {key}', embedding)]
         with patch.object(configure, 'MEM0_CONFIG', path), \
@@ -65,7 +66,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Gateway) as server, tempfile.Temporar
         assert url_prompt.call_count == key_prompt.call_count == 1
         assert key not in output.getvalue()
         assert hits == expected
-        assert json.loads(path.read_text()) == {**oracle, 'litellm': {'base_url': base, 'api_key': key}}
+        assert json.loads(path.read_text()) == {**oracle, 'litellm': {
+            'base_url': base, 'api_key': key, 'inference_model': inference}}
         assert path.stat().st_mode & 0o777 == 0o600
 
         def create_store(config):

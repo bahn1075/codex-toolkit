@@ -20,7 +20,7 @@ from getpass import getpass
 import tomlkit
 from model_api import (select_model, validate_response, inference_connection,
                        inference_request, inference_response, embedding_connection, embedding_request,
-                       litellm_connection, LITELLM_INFERENCE_MODEL, LITELLM_EMBEDDING_MODEL)
+                       litellm_connection, litellm_inference_model, LITELLM_EMBEDDING_MODEL)
 
 HOME = pathlib.Path.home()
 CODEX = HOME / '.codex'
@@ -598,6 +598,7 @@ def litellm_model_settings(data):
     hint = ' (Enter to keep existing)' if saved_key else ''
     key = getpass(f'Mem0 LiteLLM virtual API key{hint}: ').strip() or saved_key
     base, key = litellm_connection({'base_url': url, 'api_key': key})
+    inference_model = litellm_inference_model(existing)
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
@@ -606,7 +607,7 @@ def litellm_model_settings(data):
     opener = urllib.request.build_opener(NoRedirect)
     headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}
     for endpoint, kind, payload in (
-            ('/chat/completions', 'llm', {'model': LITELLM_INFERENCE_MODEL,
+            ('/chat/completions', 'llm', {'model': inference_model,
                 'messages': [{'role': 'user', 'content': 'Reply with OK.'}],
                 'max_tokens': 64, 'reasoning_effort': 'none'}),
             ('/embeddings', 'embedding', {'model': LITELLM_EMBEDDING_MODEL,
@@ -625,7 +626,7 @@ def litellm_model_settings(data):
         for field in ('provider', 'api_url', 'model', 'api_key'):
             for suffix in ('', '_secondary'):
                 data.pop(f'{kind}_{field}{suffix}', None)
-    data['litellm'] = {'base_url': base, 'api_key': key}
+    data['litellm'] = {**existing, 'base_url': base, 'api_key': key}
     print('LiteLLM chat and 1024-dimensional embeddings validated.')
     return data
 
