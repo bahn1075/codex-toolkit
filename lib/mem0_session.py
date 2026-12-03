@@ -21,6 +21,10 @@ MIN_CHUNK = 1500
 AGY_SURFACES = ('antigravity', 'antigravity-cli', 'antigravity-ide')
 
 
+class TranscriptChangedError(ValueError):
+    pass
+
+
 def write_json(path, value):
     tmp = path.with_name(path.name + f'.{os.getpid()}.tmp')
     with tmp.open('w', encoding='utf-8') as out:
@@ -491,7 +495,7 @@ def transcript_prefix(path, session, checkpoint, fmt='codex'):
         if rewritten:
             target = checkpoint.get('evidence_count', 0)
             if not target:
-                raise ValueError('Transcript prefix changed; checkpoint retained')
+                raise TranscriptChangedError('Transcript prefix changed; checkpoint retained')
             transcript.seek(0)
             digest = hashlib.sha256()
             evidence_digest = hashlib.sha256()
@@ -499,10 +503,10 @@ def transcript_prefix(path, session, checkpoint, fmt='codex'):
             while count < target:
                 raw = transcript.readline()
                 if not raw:
-                    raise ValueError('Transcript was truncated; checkpoint retained')
+                    raise TranscriptChangedError('Transcript was truncated; checkpoint retained')
                 advance(raw)
             if count != target or evidence_digest.hexdigest() != checkpoint.get('evidence_sha256'):
-                raise ValueError('Transcript evidence changed; checkpoint retained')
+                raise TranscriptChangedError('Transcript evidence changed; checkpoint retained')
         else:
             while transcript.tell() < offset:
                 raw = transcript.readline()
@@ -591,7 +595,20 @@ def process_job(job_path, store_factory=None, user_id='codex', state_dir=None, m
             job_path.unlink()
             return {'skipped': 'missing transcript'}
     cursor = json.loads(cursor_path.read_text()) if cursor_path.exists() else {}
-    cursor, _, _, rewritten = transcript_prefix(path, session, cursor, fmt=fmt)
+    try:
+        cursor, _, _, rewritten = transcript_prefix(path, session, cursor, fmt=fmt)
+    except TranscriptChangedError:
+        if pending_path.exists():
+            raise ValueError('Transcript changed while pending facts exist; checkpoint retained')
+        backup = cursor_path.with_name(cursor_path.name + f'.{uuid.uuid4().hex}.replay-backup')
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'wb') as out:
+            out.write(cursor_path.read_bytes())
+            out.flush()
+            os.fsync(out.fileno())
+        cursor, _, _, _ = transcript_prefix(path, session, {}, fmt=fmt)
+        rewritten = True
+        stats['replayed'] = True
     if rewritten or (job.get('sha256') and transcript_hash(path, job['end']) != job['sha256']):
         # Refresh captured jobs first: a crash leaves the old cursor able to retry this repair.
         queued = {queued: json.loads(queued.read_text())

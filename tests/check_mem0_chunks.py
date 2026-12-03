@@ -448,25 +448,58 @@ class TranscriptRewrites(unittest.TestCase):
         self.assertFalse(job.exists())
         self.assertFalse(list(self.root.glob('*.pending.json')))
 
-    def test_changed_or_deleted_evidence_keeps_checkpoint_and_job(self):
+    def test_changed_evidence_replays_with_checkpoint_backup(self):
         old_cursor = self.cursor_path.read_bytes()
-        for change in ('edit', 'delete'):
-            with self.subTest(change=change):
-                original = json.loads(json.dumps(self.events))
-                if change == 'edit':
-                    self.events[2]['payload']['output'] = '달라진 근거'
-                else:
-                    self.events.pop(2)
-                self.append_turn()
-                self.write(compact=True)
-                job = self.queue(self.path.stat().st_size)
-                with self.assertRaises(ValueError):
-                    self.run_job(job)
-                self.assertTrue(job.exists())
-                self.assertEqual(self.cursor_path.read_bytes(), old_cursor)
-                self.assertEqual(len(self.store.inserts), 1)
-                job.unlink()
-                self.events = original
+        self.events[2]['payload']['output'] = '달라진 근거'
+        self.append_turn()
+        self.write(compact=True)
+        job = self.queue(self.path.stat().st_size)
+        self.run_job(job)
+        self.assertFalse(job.exists())
+        backups = list(self.root.glob(f'{self.session}.cursor.json.*.replay-backup'))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), old_cursor)
+        self.assertEqual(json.loads(self.cursor_path.read_text())['last_task']['request'], '다음 요청')
+        self.assertGreaterEqual(len(self.store.inserts), 2)
+
+    def test_deleted_evidence_replays_without_dropping_later_request(self):
+        self.events.pop(2)
+        self.append_turn()
+        self.write(compact=True)
+        job = self.queue(self.path.stat().st_size)
+        self.run_job(job)
+        self.assertFalse(job.exists())
+        self.assertEqual(json.loads(self.cursor_path.read_text())['last_task']['request'], '다음 요청')
+        self.assertTrue(list(self.root.glob(f'{self.session}.cursor.json.*.replay-backup')))
+
+    def test_replay_resumes_after_failed_insert_without_duplicate_retry(self):
+        self.events[2]['payload']['output'] = '달라진 근거'
+        self.append_turn()
+        self.write(compact=True)
+        job = self.queue(self.path.stat().st_size)
+        self.store.lose_ack = True
+        with self.assertRaises(ConnectionError):
+            self.run_job(job)
+        count_after_failure = len(self.store.inserts)
+        self.store.lose_ack = False
+        self.run_job(job)
+        self.assertFalse(job.exists())
+        self.assertEqual(len(self.store.inserts), count_after_failure + 1)
+        self.assertFalse(list(self.root.glob('*.pending.json')))
+        self.assertEqual(len(list(self.root.glob(f'{self.session}.cursor.json.*.replay-backup'))), 1)
+
+    def test_changed_evidence_does_not_overwrite_pending_facts(self):
+        old_cursor = self.cursor_path.read_bytes()
+        pending = self.root / f'{self.session}.pending.json'
+        pending.write_text('{"batch": "old", "facts": []}')
+        self.events[2]['payload']['output'] = '달라진 근거'
+        self.write(compact=True)
+        job = self.queue(self.path.stat().st_size)
+        with self.assertRaisesRegex(ValueError, 'pending'):
+            self.run_job(job)
+        self.assertTrue(job.exists())
+        self.assertEqual(self.cursor_path.read_bytes(), old_cursor)
+        self.assertEqual(json.loads(pending.read_text())['batch'], 'old')
 
     def test_different_session_is_rejected_even_for_an_already_consumed_job(self):
         self.events[0]['payload']['id'] = str(uuid.uuid4())
@@ -476,7 +509,7 @@ class TranscriptRewrites(unittest.TestCase):
             self.run_job(job)
         self.assertTrue(job.exists())
 
-    def test_legacy_prefix_mismatch_still_requires_verified_manual_recovery(self):
+    def test_legacy_prefix_mismatch_replays(self):
         cursor = json.loads(self.cursor_path.read_text())
         for key in ('evidence_count', 'evidence_sha256'):
             cursor.pop(key, None)
@@ -484,9 +517,9 @@ class TranscriptRewrites(unittest.TestCase):
         self.events[0]['payload']['note'] = 'changed'
         self.append_turn()
         self.write(compact=True)
-        with self.assertRaises(ValueError):
-            self.run_job(self.queue(self.path.stat().st_size))
-        self.assertEqual(len(self.store.inserts), 1)
+        self.run_job(self.queue(self.path.stat().st_size))
+        self.assertEqual(json.loads(self.cursor_path.read_text())['last_task']['request'], '다음 요청')
+        self.assertTrue(list(self.root.glob(f'{self.session}.cursor.json.*.replay-backup')))
 
     def test_rewrite_after_oracle_commit_reuses_pending_facts_and_insert_identity(self):
         self.append_turn()
