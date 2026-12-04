@@ -51,9 +51,14 @@ configure_llm() {
   acquire_lock
   CT_STAGE=llm-settings
   if [ "$SCRIPT_DIR" != "$CT_ROOT/bundle" ]; then
-    local ct_file
-    for ct_file in model_api.py mem0_mcp.py configure.py toolkit.sh; do
-      cp "$SCRIPT_DIR/lib/$ct_file" "$CT_ROOT/bundle/lib/$ct_file"
+    local ct_file ct_tmp
+    # Hooks and the retry timer can start from the installed bundle during this update.
+    for ct_file in model_api.py mem0_mcp.py mem0_session.py configure.py toolkit.sh; do
+      ct_tmp=$(mktemp "$CT_ROOT/bundle/lib/.$ct_file.XXXXXX")
+      if ! cp "$SCRIPT_DIR/lib/$ct_file" "$ct_tmp" || ! mv "$ct_tmp" "$CT_ROOT/bundle/lib/$ct_file"; then
+        unlink "$ct_tmp"
+        die "Could not refresh installed Mem0 file: $ct_file"
+      fi
     done
   fi
   "$CT_PY" "$SCRIPT_DIR/lib/configure.py" llm-settings

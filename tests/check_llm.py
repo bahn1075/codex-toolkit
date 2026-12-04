@@ -69,6 +69,30 @@ with tempfile.TemporaryDirectory() as tmp:
     result = subprocess.run(['bash', str(root / 'setup.sh'), '--llm'], capture_output=True, text=True)
     assert result.returncode == 0 and result.stdout.strip() == 'URL_ONLY', result
 
+# A narrow model update must also refresh the worker used by the retry timer.
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp)
+    toolkit = home / 'toolkit'
+    bundle = toolkit / 'bundle/lib'
+    bundle.mkdir(parents=True)
+    (bundle / 'mem0_session.py').write_text('# stale worker\n')
+    (home / 'mem0.json').write_text('{}')
+    python = toolkit / 'venv/bin/python'
+    python.parent.mkdir(parents=True)
+    python.write_text('#!/bin/sh\nexit 0\n')
+    python.chmod(0o700)
+    result = subprocess.run(['bash', '-c', """
+        set -e
+        SCRIPT_DIR=$1
+        source "$SCRIPT_DIR/lib/toolkit.sh"
+        CT_HOME=$2 CT_ROOT=$2/toolkit
+        unset CODEX_HOME
+        acquire_lock() { :; }
+        configure_llm
+        """, 'test', str(ROOT), tmp], capture_output=True, text=True)
+    assert result.returncode == 0, result
+    assert (bundle / 'mem0_session.py').read_bytes() == (ROOT / 'lib/mem0_session.py').read_bytes()
+
 hits = []
 primary_down = False
 models_down = False
