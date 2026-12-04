@@ -9,6 +9,7 @@ from pathlib import Path
 import runpy
 import sys
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import patch
 import uuid
 
@@ -184,6 +185,43 @@ with tempfile.TemporaryDirectory() as tmp:
         with patch.object(s, 'STATE', state), \
                 patch.object(s, 'process_job', side_effect=AssertionError('Concurrent worker')):
             s.drain()
+
+    # A hook worker keeps the queue lock until its next durable checkpoint.
+    with patch.object(s, 'STATE', state), patch.object(s, 'systemd_restart_worker', return_value=False), \
+            patch.object(s, 'spawn_worker') as spawn:
+        calls = []
+        def handoff(job):
+            calls.append(job)
+            s.resume()
+            s.check_worker_handoff()
+            raise AssertionError('Old worker must exit after the restart request')
+
+        with patch.object(s, 'process_job', side_effect=handoff), contextlib.redirect_stdout(io.StringIO()):
+            s.drain()
+        assert len(calls) == 1 and calls[0].exists()
+        generation = s.worker_generation()
+        spawn.assert_called_once_with('--drain-after', generation)
+        with patch.object(s, 'process_job', return_value={}) as process, contextlib.redirect_stdout(io.StringIO()):
+            s.drain('superseded-generation')
+            process.assert_not_called()
+            s.drain(generation)
+            process.assert_called()
+
+    with patch.object(s, 'STATE', state), patch.object(s.sys, 'platform', 'linux'), \
+            patch.object(s.shutil, 'which', return_value='/usr/bin/systemctl'), \
+            patch.object(s.subprocess, 'run') as systemctl, patch.object(s, 'spawn_worker') as spawn:
+        systemctl.return_value = SimpleNamespace(returncode=0, stdout='LoadState=loaded\nMainPID=42\n')
+        s.resume()
+        systemctl.assert_called_with(
+            ['systemctl', '--user', 'restart', '--no-block', 'codex-mem0-retry.service'], check=True)
+        spawn.assert_not_called()
+        systemctl.reset_mock()
+        systemctl.return_value.stdout = 'LoadState=loaded\nMainPID=0\n'
+        with (state / 'worker.lock').open('a') as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            s.resume()
+        assert systemctl.call_count == 1
+        spawn.assert_called_once_with('--drain-after', s.worker_generation())
 
     hooks = home / 'hooks.json'
     hooks.write_text(json.dumps({'hooks': {event: [{'hooks': [{'type': 'command', 'command': 'other'}]}]

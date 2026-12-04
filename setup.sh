@@ -8,6 +8,7 @@ if [ "$#" = 1 ]; then
   case "$1" in
     --help|-h) usage; exit 0 ;;
     --llm) configure_llm; exit 0 ;;
+    --resume) resume_mem0; exit 0 ;;
     --status|--stat) toolkit_status; exit 0 ;;
   esac
 fi

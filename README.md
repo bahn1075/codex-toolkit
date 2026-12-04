@@ -55,7 +55,8 @@ Headroom은 MCP 도구로만 동작하며 Codex 모델 요청을 프록시하지
 |---|---|
 | `bash setup.sh` | 기존 로그인·대화 기록을 유지하며 설치 또는 갱신 |
 | `bash setup.sh --update` | 저장된 Mem0 연결을 유지하면서 툴킷과 패키지를 업데이트하거나 복구 |
-| `bash setup.sh --llm` | LiteLLM 주소, 가상 키와 채팅 모델 그룹 확인 또는 변경 |
+| `bash setup.sh --llm` | LiteLLM 주소, 가상 키와 채팅 모델 그룹을 확인하고 워커 갱신 |
+| `bash setup.sh --resume` | 저장된 설정으로 Mem0 워커를 갱신하고 대기열 재개 |
 | `bash setup.sh --status` 또는 `bash setup.sh --stat` | 설치·MCP·스킬, LiteLLM 모델 및 사용량, Mem0 작업 현황 확인 |
 | `bash update.sh` | 설치된 툴킷과 패키지를 업데이트하고 설정을 재적용 |
 | `bash remove.sh --dry-run` | 삭제 대상과 실행할 제거 명령만 확인 |
@@ -159,7 +160,7 @@ codex-doctor
 ```
 
 기존 `mem0.json`의 Oracle 연결 정보와 모델 연결은 설치 및 업데이트에서 그대로 유지합니다.
-모델 연결 정보를 확인하거나 바꾸려면 `bash setup.sh --llm`을 실행하세요. 저장소를 `git pull`한 뒤 그 디렉터리에서 실행하면 다음 재시도부터 설치된 Mem0 워커도 갱신됩니다.
+모델 연결 정보를 확인하거나 바꾸려면 `bash setup.sh --llm`을 실행하세요. 모델 설정을 그대로 쓰려면 `bash setup.sh --resume`을 실행하세요. `git pull`한 저장소에서 실행하면 두 옵션 모두 설치된 Mem0 워커를 갱신합니다. systemd 워커는 재시작하며 마지막으로 저장한 체크포인트부터 재개합니다. 훅에서 시작한 워커는 다음 체크포인트에서 실행권을 넘깁니다. 이 기능이 없는 이전 훅 워커는 현재 실행이 끝난 뒤 새 워커가 이어받습니다.
 완료 후 Codex를 다시 시작해 `/mcp`에서 `mem0`,
 `/hooks`에서 세 hook을 확인합니다. 기존 설치에 `Stop`이 없다면 업데이트된 설치 번들에서 아래 명령으로
 요청 완료 시 자동 저장을 추가한 뒤 Codex를 다시 시작하고 새 hook을 검토·신뢰하세요.

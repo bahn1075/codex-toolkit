@@ -23,11 +23,12 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 note() { printf '\n%s\n' "$*"; }
 usage() {
   cat <<'EOF'
-Usage: bash setup.sh [--update] | bash setup.sh --llm | bash setup.sh --status
+Usage: bash setup.sh [--update] | bash setup.sh --llm | bash setup.sh --resume | bash setup.sh --status
 Default: preserve ~/.codex, install/update Codex and Antigravity CLI (agy), and configure toolkit tools and Superpowers.
 --update: update and repair toolkit components using existing Mem0 settings without model input.
 Tool policy: prefer an equivalent command-line tool, with Headroom, Serena and Mem0 available.
---llm: validate and save a LiteLLM URL, virtual key and chat model for Mem0.
+--llm: validate and save LiteLLM settings, then refresh the Mem0 worker.
+--resume: refresh the Mem0 worker and resume its queue with the saved settings.
 --status (alias: --stat): show toolkit, LiteLLM and Mem0 worker status.
 Setup stops your running Codex processes. Close Codex app and VS Code before running.
 Do not run with sudo.
@@ -44,12 +45,13 @@ toolkit_status() {
   [ -x "$ct_python" ] || ct_python=$(command -v python3) || die 'Python 3 is required for status.'
   "$ct_python" "$SCRIPT_DIR/lib/status.py"
 }
-configure_llm() {
+prepare_mem0_update() {
   [ "${CODEX_HOME:-$CT_HOME}" = "$CT_HOME" ] || die 'Custom CODEX_HOME detected; this bundle targets ~/.codex.'
   CT_PY="$CT_ROOT/venv/bin/python"
   [ -x "$CT_PY" ] && [ -f "$CT_HOME/mem0.json" ] || die 'Existing toolkit and Mem0 configuration required. Run setup.sh first.'
   acquire_lock
-  CT_STAGE=llm-settings
+}
+refresh_mem0_bundle() {
   if [ "$SCRIPT_DIR" != "$CT_ROOT/bundle" ]; then
     local ct_file ct_tmp
     # Hooks and the retry timer can start from the installed bundle during this update.
@@ -61,8 +63,21 @@ configure_llm() {
       fi
     done
   fi
+}
+resume_mem0_worker() {
+  CT_STAGE=mem0-resume
+  refresh_mem0_bundle
+  "$CT_PY" "$CT_ROOT/bundle/lib/mem0_session.py" --resume
+}
+resume_mem0() {
+  prepare_mem0_update
+  resume_mem0_worker
+}
+configure_llm() {
+  prepare_mem0_update
+  CT_STAGE=llm-settings
   "$CT_PY" "$SCRIPT_DIR/lib/configure.py" llm-settings
-  note 'Model API settings saved. Restart Mem0/Codex/Antigravity to load the settings.'
+  resume_mem0_worker
 }
 build_tools_available() {
   command -v make >/dev/null \

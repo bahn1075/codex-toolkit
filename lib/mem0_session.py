@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import uuid
@@ -16,6 +17,7 @@ import uuid
 
 HOME = Path.home() / '.codex'
 STATE = HOME / 'toolkit/mem0-sessions'
+_active_generation = None
 MAX_TEXT = 12000
 MIN_CHUNK = 1500
 AGY_SURFACES = ('antigravity', 'antigravity-cli', 'antigravity-ide')
@@ -23,6 +25,22 @@ AGY_SURFACES = ('antigravity', 'antigravity-cli', 'antigravity-ide')
 
 class TranscriptChangedError(ValueError):
     pass
+
+
+class WorkerHandoff(Exception):
+    pass
+
+
+def worker_generation():
+    try:
+        return json.loads((STATE / 'worker-generation.json').read_text())
+    except FileNotFoundError:
+        return ''
+
+
+def check_worker_handoff():
+    if _active_generation is not None and worker_generation() != _active_generation:
+        raise WorkerHandoff
 
 
 def write_json(path, value):
@@ -181,9 +199,13 @@ def enqueue(event):
     if not any(STATE.glob('*.job.json')):
         return
     # No Mem0 imports or network I/O in the three-second hook window.
+    spawn_worker('--drain')
+
+
+def spawn_worker(*args):
     with (STATE / 'worker.log').open('ab') as log:
         os.chmod(STATE / 'worker.log', 0o600)
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), '--drain'],
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *args],
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                          start_new_session=True, close_fds=True)
 
@@ -425,6 +447,7 @@ def extract_task_memories(store, messages, previous=None, progress_path=None):
     }
     seen = {fact['text'] for fact in progress['facts']}
     while progress['consumed'] < total:
+        check_worker_handoff()
         budget = MIN_CHUNK
         while True:
             preceding = progress.get('preceding')
@@ -635,6 +658,7 @@ def process_job(job_path, store_factory=None, user_id='codex', state_dir=None, m
     store = None
     for messages, next_cursor in batches(path, session, cursor, job['end'],
                                          job.get('include_valid_tail', False), fmt=fmt):
+        check_worker_handoff()
         if messages:
             stats['messages'] += len(messages)
             if store is None:
@@ -658,6 +682,7 @@ def process_job(job_path, store_factory=None, user_id='codex', state_dir=None, m
             progress_path.unlink(missing_ok=True)
             last_task = cursor.get('last_task')
             for index, fact in enumerate(pending['facts']):
+                check_worker_handoff()
                 key = hashlib.sha256(f'{batch_id}:{index}'.encode()).hexdigest()
                 filters = {'user_id': user_id, 'toolkit_fact_id': key}
                 # Handles a crash after Oracle commit but before local checkpoint commit.
@@ -697,41 +722,88 @@ def process_job(job_path, store_factory=None, user_id='codex', state_dir=None, m
     return stats
 
 
-def drain():
+def systemd_restart_worker():
+    if sys.platform != 'linux' or not shutil.which('systemctl'):
+        return False
+    systemctl = ['systemctl', '--user']
+    unit = 'codex-mem0-retry.service'
+    result = subprocess.run([*systemctl, 'show', '-p', 'LoadState', '-p', 'MainPID', unit],
+                            capture_output=True, text=True)
+    properties = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+    if result.returncode or properties.get('LoadState') != 'loaded':
+        return False
+    if properties.get('MainPID', '0') == '0':
+        with (STATE / 'worker.lock').open('a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False  # A hook worker holds the lock. Schedule a handoff instead.
+    subprocess.run([*systemctl, 'restart', '--no-block', unit], check=True)
+    return True
+
+
+def resume():
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    generation = uuid.uuid4().hex
+    write_json(STATE / 'worker-generation.json', generation)
+    if systemd_restart_worker():
+        print('Mem0 worker restart requested through systemd.')
+    else:
+        spawn_worker('--drain-after', generation)
+        print('Mem0 worker handoff queued.')
+
+
+def drain(generation=None):
     from mem0_mcp import ExtractionLimitError
+    global _active_generation
     # Provider background threads must not retain redirected/closed log streams.
     logging.disable(logging.CRITICAL)
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    # ponytail: one worker processes all sessions serially to avoid duplicate inserts;
-    # use per-session locks if queue throughput becomes a bottleneck.
+    # Ordinary timer and hook invocations skip a busy queue. A requested replacement waits.
     with (STATE / 'worker.lock').open('a') as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_EX if generation is not None else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return  # The active worker owns the queue; the timer will check again.
-        failed = set()
-        for job_path in sorted(STATE.glob('*.job.json')):
-            session = job_path.name[:36]
-            if session in failed:
-                continue
-            try:
-                with open(os.devnull, 'w') as quiet, contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
-                    stats = process_job(job_path)
-                if stats.get('skipped') == 'missing transcript':
-                    print(f'SKIPPED {job_path.name}: missing transcript', flush=True)
-                else:
-                    print(f'OK {job_path.name} {json.dumps(stats)}', flush=True)
-            except Exception as error:
-                failed.add(session)
-                # Keep provider errors and conversation text out of the persistent log.
-                details = f' {error}' if isinstance(error, ExtractionLimitError) else ''
-                print(f'FAILED {job_path.name}: {type(error).__name__}{details}; pending for retry', flush=True)
+            return
+        current = worker_generation()
+        if generation is not None and current != generation:
+            return
+        _active_generation = current
+        try:
+            failed = set()
+            for job_path in sorted(STATE.glob('*.job.json')):
+                check_worker_handoff()
+                session = job_path.name[:36]
+                if session in failed:
+                    continue
+                try:
+                    with open(os.devnull, 'w') as quiet, contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+                        stats = process_job(job_path)
+                    if stats.get('skipped') == 'missing transcript':
+                        print(f'SKIPPED {job_path.name}: missing transcript', flush=True)
+                    else:
+                        print(f'OK {job_path.name} {json.dumps(stats)}', flush=True)
+                except WorkerHandoff:
+                    raise
+                except Exception as error:
+                    failed.add(session)
+                    # Keep provider errors and conversation text out of the persistent log.
+                    details = f' {error}' if isinstance(error, ExtractionLimitError) else ''
+                    print(f'FAILED {job_path.name}: {type(error).__name__}{details}; pending for retry', flush=True)
+        except WorkerHandoff:
+            print('Mem0 worker yielded at a checkpoint.', flush=True)
+        finally:
+            _active_generation = None
 
 
 if __name__ == '__main__':
     os.umask(0o077)
     if sys.argv[1:] == ['--drain']:
         drain()
+    elif sys.argv[1:] == ['--resume']:
+        resume()
+    elif len(sys.argv) == 3 and sys.argv[1] == '--drain-after':
+        drain(sys.argv[2])
     elif not sys.argv[1:]:
         event = json.load(sys.stdin)
         enqueue(event)
@@ -743,4 +815,4 @@ if __name__ == '__main__':
         elif event.get('hook_event_name') == 'Stop':
             print('{}')
     else:
-        raise SystemExit('Usage: mem0_session.py [--drain]')
+        raise SystemExit('Usage: mem0_session.py [--drain|--resume]')

@@ -65,9 +65,12 @@ with tempfile.TemporaryDirectory() as tmp:
     (root / 'setup.sh').write_text((source / 'setup.sh').read_text())
     (root / 'lib').mkdir()
     (root / 'lib/toolkit.sh').write_text('configure_llm() { echo URL_ONLY; }\n'
+        'resume_mem0() { echo RESUME_ONLY; }\n'
         'usage() { :; }\ndie() { exit 1; }\npreflight() { exit 99; }\n')
     result = subprocess.run(['bash', str(root / 'setup.sh'), '--llm'], capture_output=True, text=True)
     assert result.returncode == 0 and result.stdout.strip() == 'URL_ONLY', result
+    result = subprocess.run(['bash', str(root / 'setup.sh'), '--resume'], capture_output=True, text=True)
+    assert result.returncode == 0 and result.stdout.strip() == 'RESUME_ONLY', result
 
 # A narrow model update must also refresh the worker used by the retry timer.
 with tempfile.TemporaryDirectory() as tmp:
@@ -79,18 +82,30 @@ with tempfile.TemporaryDirectory() as tmp:
     (home / 'mem0.json').write_text('{}')
     python = toolkit / 'venv/bin/python'
     python.parent.mkdir(parents=True)
-    python.write_text('#!/bin/sh\nexit 0\n')
+    python.write_text('''#!/bin/sh
+case "$2" in
+  llm-settings) [ "${TEST_LLM_REJECT:-}" != 1 ] && echo validated ;;
+  --resume) echo resumed ;;
+  *) exit 3 ;;
+esac
+''')
     python.chmod(0o700)
-    result = subprocess.run(['bash', '-c', """
+    command = ['bash', '-c', """
         set -e
         SCRIPT_DIR=$1
         source "$SCRIPT_DIR/lib/toolkit.sh"
         CT_HOME=$2 CT_ROOT=$2/toolkit
         unset CODEX_HOME
         acquire_lock() { :; }
-        configure_llm
-        """, 'test', str(ROOT), tmp], capture_output=True, text=True)
+        TEST_LLM_REJECT=$3 "$4"
+        """, 'test', str(ROOT), tmp]
+    result = subprocess.run([*command, '0', 'configure_llm'], capture_output=True, text=True)
     assert result.returncode == 0, result
+    assert 'validated\nresumed' in result.stdout
+    result = subprocess.run([*command, '1', 'configure_llm'], capture_output=True, text=True)
+    assert result.returncode != 0 and 'resumed' not in result.stdout, result
+    result = subprocess.run([*command, '1', 'resume_mem0'], capture_output=True, text=True)
+    assert result.returncode == 0 and 'resumed' in result.stdout and 'validated' not in result.stdout, result
     assert (bundle / 'mem0_session.py').read_bytes() == (ROOT / 'lib/mem0_session.py').read_bytes()
 
 hits = []

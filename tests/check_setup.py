@@ -63,9 +63,9 @@ def test_setup_preserves_existing_home(*options, script='setup.sh', has_mem0=Tru
         assert (home / 'core-args').read_text().strip() == ''
         assert (home / 'preflight-args').read_text().strip() == ('' if script == 'update.sh' else '--stop-codex')
         if options == ('--update',) and has_mem0:
-            result = subprocess.run(['bash', str(root / script), '--resume'],
+            result = subprocess.run(['bash', str(root / script), '--unknown'],
                                     capture_output=True, text=True)
-            assert result.returncode == 1 and 'Unknown option: --resume' in result.stderr
+            assert result.returncode == 1 and 'Unknown option: --unknown' in result.stderr
 
 
 if __name__ == '__main__':
