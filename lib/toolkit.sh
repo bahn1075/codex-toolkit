@@ -27,7 +27,7 @@ Usage: bash setup.sh [--update] | bash setup.sh --llm | bash setup.sh --status
 Default: preserve ~/.codex, install/update Codex and Antigravity CLI (agy), and configure toolkit tools and Superpowers.
 --update: update and repair toolkit components using existing Mem0 settings without model input.
 Tool policy: prefer an equivalent command-line tool, with Headroom, Serena and Mem0 available.
---llm: validate and save one LiteLLM URL and virtual key for Mem0.
+--llm: validate and save a LiteLLM URL, virtual key and chat model for Mem0.
 --status (alias: --stat): show toolkit, LiteLLM and Mem0 worker status.
 Setup stops your running Codex processes. Close Codex app and VS Code before running.
 Do not run with sudo.

@@ -598,7 +598,8 @@ def litellm_model_settings(data):
     hint = ' (Enter to keep existing)' if saved_key else ''
     key = getpass(f'Mem0 LiteLLM virtual API key{hint}: ').strip() or saved_key
     base, key = litellm_connection({'base_url': url, 'api_key': key})
-    inference_model = litellm_inference_model(existing)
+    default_model = litellm_inference_model({'inference_model': 'ofm-kilo-auto', **existing})
+    inference_model = input(f'Mem0 LiteLLM chat model or router group [{default_model}]: ').strip() or default_model
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
@@ -626,7 +627,7 @@ def litellm_model_settings(data):
         for field in ('provider', 'api_url', 'model', 'api_key'):
             for suffix in ('', '_secondary'):
                 data.pop(f'{kind}_{field}{suffix}', None)
-    data['litellm'] = {**existing, 'base_url': base, 'api_key': key}
+    data['litellm'] = {**existing, 'base_url': base, 'api_key': key, 'inference_model': inference_model}
     print('LiteLLM chat and 1024-dimensional embeddings validated.')
     return data
 

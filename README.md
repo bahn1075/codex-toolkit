@@ -55,7 +55,7 @@ Headroom은 MCP 도구로만 동작하며 Codex 모델 요청을 프록시하지
 |---|---|
 | `bash setup.sh` | 기존 로그인·대화 기록을 유지하며 설치 또는 갱신 |
 | `bash setup.sh --update` | 저장된 Mem0 연결을 유지하면서 툴킷과 패키지를 업데이트하거나 복구 |
-| `bash setup.sh --llm` | LiteLLM 주소와 가상 키만 확인하거나 변경 |
+| `bash setup.sh --llm` | LiteLLM 주소, 가상 키와 채팅 모델 그룹 확인 또는 변경 |
 | `bash setup.sh --status` 또는 `bash setup.sh --stat` | 설치·MCP·스킬, LiteLLM 모델 및 사용량, Mem0 작업 현황 확인 |
 | `bash update.sh` | 설치된 툴킷과 패키지를 업데이트하고 설정을 재적용 |
 | `bash remove.sh --dry-run` | 삭제 대상과 실행할 제거 명령만 확인 |
@@ -201,15 +201,15 @@ VS Code 확장도 제거합니다. 이전 버전은 확장 소유권을 기록�
 
 ## Mem0
 
-최초 설치의 `setup.sh`와 모델 설정 전용 `setup.sh --llm`에서 LiteLLM API 기본 주소와 가상 API 키를 입력합니다.
+최초 설치의 `setup.sh`와 모델 설정 전용 `setup.sh --llm`에서 LiteLLM API 기본 주소, 가상 API 키와 채팅 모델 그룹을 입력합니다. 기존에 저장된 모델 그룹이 있으면 기본 제안으로 표시합니다.
 같은 주소와 키로 추론은 `/v1/chat/completions`, 임베딩은 `/v1/embeddings`를 사용합니다.
 
 | 용도 | LiteLLM 모델 ID |
 |---|---|
-| 추론 기본값 | `groq/qwen/qwen3.8-27b` |
+| 설정 시 추론 기본 제안 | `ofm-kilo-auto` |
 | 임베딩 | `@cf/baai/bge-m3` |
 
-다른 라우팅을 시작하려면 `~/.codex/mem0.json`의 `litellm.inference_model`에 LiteLLM의 공개 모델 이름을 지정합니다.
+다른 라우팅을 시작하려면 설정 명령에서 해당 모델 그룹의 공개 이름을 입력하세요. 검증에 성공한 모델 그룹은 `~/.codex/mem0.json`의 `litellm.inference_model`에 저장됩니다.
 추론 폴백 순서는 LiteLLM 서버에서 설정합니다. 가상 키의 접근 범위를 제한하는
 경우 추론 모델, 폴백 모델, 임베딩 모델을 모두 허용하세요. 추론에는 JSON schema 출력이 필요하며,
 기존 `CODEX_MEMORIES`와 호환되도록 임베딩은 BGE-M3 및 1024차원을 사용합니다.
